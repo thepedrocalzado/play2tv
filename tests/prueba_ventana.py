@@ -15,6 +15,9 @@ sys.path.append(AQUI)
 os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
 from gi.repository import Gio, GLib  # noqa: E402
 
+import play2tv  # noqa: E402
+
+play2tv.DONAR = "https://buy.stripe.com/test"
 from play2tv import dlna, listas, ventana  # noqa: E402
 from tele_falsa import TeleFalsa, videos  # noqa: E402
 
@@ -71,6 +74,12 @@ a.activate()
 v = a.get_active_window()
 v.maximize()
 ok("busca teles sola", hasta(lambda: v.tele()))
+uris = [w.get_uri() for w in v.pie_enlaces if hasattr(w, "get_uri")]
+ok("donar y contacto", uris == [play2tv.DONAR, "mailto:" + play2tv.CORREO])
+v.acerca()
+hasta(lambda: False, 0.5)
+v.get_visible_dialog().force_close()
+hasta(lambda: not v.get_visible_dialog(), 3)
 v.editar()
 d, f = v.abierto
 f["nombre"].set_text("Big Buck & Bunny <DASH>")

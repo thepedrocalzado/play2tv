@@ -11,7 +11,7 @@ Send streams and videos from Linux to the TVs on your network. Play2TV finds DLN
 Download the `.deb` from [Releases](https://github.com/thepedrocalzado/play2tv/releases/latest) and run:
 
 ```bash
-sudo apt install ./play2tv_1.2.0_all.deb
+sudo apt install ./play2tv_1.3.0_all.deb
 ```
 
 ## Features
@@ -59,6 +59,12 @@ python3 tests/test_motor.py   # engine tests, with a simulated TV
 tests/ventana.sh              # window tests (needs xvfb and dbus)
 packaging/build-deb.sh        # builds dist/*.deb
 ```
+
+## Support
+
+Play2TV is free. If you find it useful, you can [donate any amount](https://donate.stripe.com/4gM5kCcv35Oa4pf88m9Ve00). Payment is handled by Stripe.
+
+Questions: [hola@pedrocalzado.dev](mailto:hola@pedrocalzado.dev)
 
 ## License
 

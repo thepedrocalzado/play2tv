@@ -14,6 +14,7 @@
   <launchable type="desktop-id">io.github.thepedrocalzado.Play2TV.desktop</launchable>
   <url type="homepage">https://github.com/thepedrocalzado/play2tv</url>
   <url type="bugtracker">https://github.com/thepedrocalzado/play2tv/issues</url>
+  <url type="donation">https://donate.stripe.com/4gM5kCcv35Oa4pf88m9Ve00</url>
   <content_rating type="oars-1.1"/>
-  <releases><release version="1.2.0" date="2026-12-24"/></releases>
+  <releases><release version="1.3.0" date="2026-12-24"/></releases>
 </component>

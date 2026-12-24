@@ -11,7 +11,7 @@ Envía señales y vídeos desde Linux a las teles de tu red. Play2TV encuentra s
 Descarga el `.deb` de [Releases](https://github.com/thepedrocalzado/play2tv/releases/latest) y ejecuta:
 
 ```bash
-sudo apt install ./play2tv_1.2.0_all.deb
+sudo apt install ./play2tv_1.3.0_all.deb
 ```
 
 ## Qué hace
@@ -50,6 +50,12 @@ Para YouTube, yt-dlp pide además [un intérprete de JavaScript como Deno](https
 ## Privacidad
 
 Sin cuentas ni telemetría. El enlace del vídeo es aleatorio, solo funciona para la tele elegida y no expone nada más de tu PC. DLNA en sí no va cifrado. [Notas de diseño y fuentes](docs/research.md) (en inglés).
+
+## Apoyar
+
+Play2TV es gratis. Si te resulta útil, puedes [donar lo que quieras](https://donate.stripe.com/4gM5kCcv35Oa4pf88m9Ve00). El pago lo gestiona Stripe.
+
+Dudas: [hola@pedrocalzado.dev](mailto:hola@pedrocalzado.dev)
 
 ## Licencia
 

@@ -10,7 +10,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
-from . import ID, VERSION, WEB, dlna, listas, motor  # noqa: E402
+from . import CORREO, DONAR, ID, VERSION, WEB, dlna, listas, motor  # noqa: E402
 from .i18n import T  # noqa: E402
 from .listas import Fallo  # noqa: E402
 
@@ -85,6 +85,7 @@ class Ventana(Adw.ApplicationWindow):
         vista = Adw.ToolbarView(content=self.avisos)
         vista.add_top_bar(barra)
         vista.add_bottom_bar(self.crear_mando())
+        vista.add_bottom_bar(self.crear_pie())
         self.set_content(vista)
         self.connect("close-request", self.al_cerrar)
         self.pintar_lista()
@@ -112,6 +113,17 @@ class Ventana(Adw.ApplicationWindow):
             self.guardar()
         a.connect("activate", cambiar)
         self.add_action(a)
+
+    def crear_pie(self):
+        """Donación y contacto, siempre en inglés. Los pagos se hacen en la web de Stripe."""
+        pie = Gtk.Box(halign=Gtk.Align.CENTER, margin_top=2, margin_bottom=2)
+        pie.add_css_class("caption")
+        if DONAR:
+            pie.append(Gtk.Label(label="Enjoying Play2TV?"))
+            pie.append(Gtk.LinkButton(uri=DONAR, label="♥ Donate"))
+        pie.append(Gtk.LinkButton(uri=f"mailto:{CORREO}", label="Contact", tooltip_text=CORREO))
+        self.pie_enlaces = pie
+        return pie
 
     def crear_mando(self):
         self.t_nombre = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, hexpand=True)
@@ -459,10 +471,14 @@ class Ventana(Adw.ApplicationWindow):
         self.elegir_fichero(T("Exportar lista M3U…"), bien, "play2tv.m3u")
 
     def acerca(self):
-        Adw.AboutDialog(application_name="Play2TV", application_icon=ID, version=VERSION,
+        d = Adw.AboutDialog(application_name="Play2TV", application_icon=ID, version=VERSION,
                         comments=T("Envía señales y vídeos a las teles de tu red"), website=WEB,
                         issue_url=WEB + "/issues", developer_name="thepedrocalzado",
-                        license_type=Gtk.License.MIT_X11).present(self)
+                        license_type=Gtk.License.MIT_X11,
+                        support_url=f"mailto:{CORREO}")
+        if DONAR:
+            d.add_link("Donate", DONAR)
+        d.present(self)
 
     # ---------- reproducción ----------
     def ocupar(self, si):
