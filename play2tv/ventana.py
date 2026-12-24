@@ -10,12 +10,39 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
-from . import CORREO, DONAR, ID, VERSION, WEB, dlna, listas, motor  # noqa: E402
+from . import CORREO, DONAR, ID, VERSION, WEB, captura, dlna, escena, listas, motor  # noqa: E402
 from .i18n import T  # noqa: E402
-from .listas import Fallo  # noqa: E402
+from .listas import PANTALLA, Fallo  # noqa: E402
+from .selector import Selector  # noqa: E402
 
 MAX_FILAS = 200
 CALIDADES = (0, 1080, 720, 480)
+COMPOSICION = (  # clave de la señal, rótulo, valores y sus nombres
+    ("ajuste", T("Ajuste a la tele"), escena.AJUSTES,
+     (T("Entera, con bordes"), T("Llenar recortando"), T("Llenar estirando"))),
+    ("disposicion", T("Disposición"), escena.DISPOSICIONES,
+     (T("En una esquina"), T("Mitad y mitad"), T("Principal y lateral"))),
+    ("esquina", T("Esquina"), escena.ESQUINAS,
+     (T("Arriba a la derecha"), T("Arriba a la izquierda"), T("Abajo a la derecha"), T("Abajo a la izquierda"))),
+    ("tamano", T("Tamaño"), escena.TAMANOS, (T("Pequeño"), T("Mediano"), T("Grande"))),
+    ("sonido", T("Sonido"), escena.SONIDOS,
+     (T("Automático"), T("El de la principal"), T("El de la segunda"), T("Los dos"))),
+)
+
+
+def crear_selector(clave, titulo, valores, nombres, elegidos):
+    """Dibujos para lo que se ve; una lista para el sonido. `elegidos` es el diccionario que los reúne."""
+    if clave == "sonido":
+        return None
+
+    def ahora():
+        s = {c: v[elegidos[c].get_selected()] for c, _t, v, _n in COMPOSICION if c in elegidos and c != "ajuste"}
+        return s if clave == "ajuste" else {**s, "segunda": "x"}
+    return Selector(titulo, clave, valores, nombres, ahora)
+
+
+def indice(senal, clave, valores):
+    return valores.index(senal[clave]) if senal.get(clave) in valores else 0
 
 
 def boton(icono, ayuda, accion, *clases):
@@ -46,6 +73,7 @@ class Ventana(Adw.ApplicationWindow):
         m1.append(T("Importar lista M3U…"), "win.importar")
         m1.append(T("Exportar lista M3U…"), "win.exportar")
         m2.append(T("Añadir tele por IP…"), "win.ip")
+        m2.append(T("Compartir otra pantalla o ventana"), "win.otrapantalla")
         m2.append(T("Al acabar, seguir con la siguiente"), "win.siguiente")
         m3.append(T("Acerca de Play2TV"), "win.acerca")
         for m in (m1, m2, m3):
@@ -72,7 +100,19 @@ class Ventana(Adw.ApplicationWindow):
 
         caja = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24, margin_top=18,
                        margin_bottom=24, margin_start=12, margin_end=12)
+        # A la vista y con su nombre: un icono solo, o un menú, esconde lo que se puede hacer.
+        atajos = Gtk.Box(spacing=12, homogeneous=True)
+        self.b_atajos = []
+        for icono, t, f in (("video-display-symbolic", T("Emitir mi pantalla"), self.emitir_pantalla),
+                            ("view-dual-symbolic", T("Dos imágenes a la vez"), lambda: self.editar(dos=True))):
+            b = Gtk.Button(child=Adw.ButtonContent(icon_name=icono, label=t, can_shrink=True))
+            b.add_css_class("pill")
+            b.connect("clicked", lambda *_, f=f: f())
+            atajos.append(b)
+            self.b_atajos.append(b)
+
         caja.append(g_tele)
+        caja.append(atajos)
         caja.append(g_sen)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True,
                                     child=Adw.Clamp(child=caja, maximum_size=680))
@@ -97,6 +137,7 @@ class Ventana(Adw.ApplicationWindow):
         for n, f, teclas in (("nueva", self.editar, ["<Ctrl>n"]), ("abrir", self.abrir_fichero, ["<Ctrl>o"]),
                              ("importar", self.importar, []), ("exportar", self.exportar, []),
                              ("ip", self.pedir_ip, []), ("acerca", self.acerca, []),
+                             ("otrapantalla", self.otra_pantalla, []),
                              ("cerrar", self.close, ["<Ctrl>q", "<Ctrl>w"]),
                              ("pausa", self.pausa, ["<Ctrl>space"]),
                              ("atras", lambda: self.saltar(-30), ["<Ctrl>Left"]),
@@ -164,10 +205,26 @@ class Ventana(Adw.ApplicationWindow):
         self.d_cal.connect("notify::selected", self.cambiar_pistas)
         rej = Gtk.Grid(row_spacing=8, column_spacing=12, margin_top=8, margin_bottom=8,
                        margin_start=8, margin_end=8)
-        for i, (t, w) in enumerate(((T("Audio"), self.d_audio), (T("Calidad máxima"), self.d_cal))):
-            rej.attach(Gtk.Label(label=t, xalign=0), 0, i, 1, 1)
+        filas = [(T("Audio"), self.d_audio), (T("Calidad máxima"), self.d_cal)]
+        self.d_comp = {}
+        for clave, t, valores, nombres in COMPOSICION:
+            self.d_comp[clave] = (crear_selector(clave, t, valores, nombres, self.d_comp)
+                                  or Gtk.DropDown.new_from_strings(list(nombres)))
+            self.d_comp[clave].connect("notify::selected", self.cambiar_composicion)
+            filas.append((t, self.d_comp[clave]))
+        self.rotulos = {}
+        for i, (t, w) in enumerate(filas):
+            if isinstance(w, Selector):  # lleva su propio rótulo
+                self.rotulos[w] = w
+                rej.attach(w, 0, i, 2, 1)
+                continue
+            self.rotulos[w] = Gtk.Label(label=t, xalign=0)
+            rej.attach(self.rotulos[w], 0, i, 1, 1)
             rej.attach(w, 1, i, 1, 1)
-        self.b_pistas = Gtk.MenuButton(icon_name="emblem-system-symbolic", tooltip_text=T("Audio y calidad"),
+        self.b_cambiar = Gtk.Button(label=T("Intercambiar imágenes"))
+        self.b_cambiar.connect("clicked", lambda *_: self.recomponer(invertida=not self.senal.get("invertida")))
+        rej.attach(self.b_cambiar, 0, len(filas), 2, 1)
+        self.b_pistas = Gtk.MenuButton(icon_name="emblem-system-symbolic", tooltip_text=T("Imagen y sonido"),
                                        popover=Gtk.Popover(child=rej), direction=Gtk.ArrowType.UP,
                                        valign=Gtk.Align.CENTER)
         self.b_pistas.add_css_class("flat")
@@ -337,7 +394,8 @@ class Ventana(Adw.ApplicationWindow):
         for s in ven[:MAX_FILAS]:
             f = Adw.ActionRow(use_markup=False, title_lines=2, subtitle_lines=1)
             f.set_title(s["nombre"])  # después de use_markup: si no, falla con «&»
-            sub = os.path.basename(s["url"]) if listas.es_local(s["url"]) else listas.nombre_de(s["url"])
+            sub = " + ".join(os.path.basename(u) if listas.es_local(u) else listas.nombre_de(u)
+                             for u in (s["url"], s.get("segunda")) if u)
             f.set_subtitle(sub + (f' · {T("visto hasta")} {motor.hms(s["pos"])}' if s.get("pos") else ""))
             f.add_suffix(boton("document-edit-symbolic", T("Editar"), lambda s=s: self.editar(s), "flat"))
             f.add_suffix(boton("user-trash-symbolic", T("Borrar"), lambda s=s: self.borrar(s), "flat"))
@@ -352,23 +410,50 @@ class Ventana(Adw.ApplicationWindow):
                           else "" if todas else T("Pega un enlace, arrastra un vídeo o importa una lista M3U."))
         self.pie.set_visible(bool(self.pie.get_text()))
 
-    def editar(self, senal=None):
-        s = senal or {}
+    def emitir_pantalla(self):
+        self.editar(base={"url": PANTALLA}, emitir=True)
+
+    def otra_pantalla(self):
+        captura.olvidar()
+        self.avisar(T("La próxima vez podrás elegir qué se comparte"))
+
+    def editar(self, senal=None, base=None, emitir=False, dos=False):
+        s = senal or base or {}
         campos = {}
         g1, op = Adw.PreferencesGroup(), Adw.ExpanderRow(title=T("Opciones"))
-        for k, t in (("nombre", T("Nombre")), ("url", T("Enlace o fichero")), ("subs", T("Subtítulos (fichero)")),
+        segunda = Adw.ExpanderRow(title=T("Segunda imagen"), subtitle=T("Vídeo pequeño en una esquina o pantalla dividida"))
+        for k, t in (("nombre", T("Nombre")), ("url", T("Enlace o fichero")),
+                     ("segunda", T("Enlace o fichero")), ("subs", T("Subtítulos (fichero)")),
                      ("referer", T("Referer (si la señal lo pide)")),
                      ("agente", T("User-Agent (si la señal lo pide)"))):
-            campos[k] = e = Adw.EntryRow(title=t, text=s.get(k) or "")
-            if k in ("url", "subs"):
+            texto = s.get(k) or ""
+            campos[k] = e = Adw.EntryRow(title=t, text=T("Mi pantalla") if texto == PANTALLA else texto)
+            if k in ("url", "segunda"):
+                e.add_suffix(boton("video-display-symbolic", T("Usar mi pantalla"),
+                                   lambda e=e: e.set_text(T("Mi pantalla")), "flat"))
+            if k in ("url", "segunda", "subs"):
                 e.add_suffix(boton("document-open-symbolic", T("Elegir fichero"),
                                    lambda e=e, t=t: self.elegir_fichero(t, e.set_text), "flat"))
-            g1.add(e) if k in ("nombre", "url") else op.add_row(e)
+            g1.add(e) if k in ("nombre", "url") else (segunda if k == "segunda" else op).add_row(e)
+        elige = {}
+        for clave, t, valores, nombres in COMPOSICION:
+            elige[clave] = f = fila = crear_selector(clave, t, valores, nombres, elige) or Adw.ComboRow(
+                title=t, model=Gtk.StringList.new(list(nombres)))
+            f.set_selected(indice(s, clave, valores))
+            if isinstance(f, Selector):
+                for lado in ("top", "bottom", "start", "end"):
+                    f.set_property(f"margin-{lado}", 10)
+                fila = Adw.PreferencesRow(child=f, activatable=False, focusable=False)
+                f.bind_property("visible", fila, "visible")
+            g1.add(fila) if clave == "ajuste" else segunda.add_row(fila)
+        segunda.set_expanded(bool(s.get("segunda")) or emitir or dos)
+        g1.add(segunda)
         op.set_expanded(any(s.get(k) for k in ("subs", "referer", "agente")))
         g1.add(op)
-        d = self.dialogo(T("Editar señal") if senal else T("Añadir señal"),
+        d = self.dialogo(T("Emitir mi pantalla") if emitir else T("Dos imágenes a la vez") if dos else T("Editar señal") if senal else T("Añadir señal"),
+                         T("Llega a la tele con unos segundos de retraso. Encima puedes poner un vídeo.") if emitir else
                          T("Enlace de YouTube, MPD, M3U8, MP4… También vale el de un reproductor de Chrome."),
-                         T("Guardar"), g1)
+                         T("Enviar a la tele") if emitir or dos else T("Guardar"), g1)
 
         def valida(e):
             try:
@@ -378,12 +463,21 @@ class Ventana(Adw.ApplicationWindow):
 
         def revisar(*_):
             ok = True
-            for k in ("url", "subs"):
+            for k in ("url", "segunda", "subs"):
                 hay = campos[k].get_text().strip()
                 v = valida(campos[k]) if hay else None
-                mal = bool(hay) and (not v or (k == "subs" and not listas.es_local(v)))
+                mal = bool(hay) and (not v or (k == "subs" and not listas.es_local(v))
+                                     or (k == "segunda" and v == PANTALLA == valida(campos["url"])))
                 (campos[k].add_css_class if mal else campos[k].remove_css_class)("error")
-                ok = ok and not mal and (k == "subs" or bool(hay))
+                ok = ok and not mal and (k != "url" or bool(hay))
+            doble, modo = bool(campos["segunda"].get_text().strip()), elige["disposicion"].get_selected()
+            for clave, f in elige.items():
+                f.set_visible(doble and (modo == 0 or clave not in ("esquina", "tamano", "ajuste")))
+            if not doble:
+                elige["ajuste"].set_visible(valida(campos["url"]) == PANTALLA)
+            for f in elige.values():
+                if isinstance(f, Selector):
+                    f.repintar()
             d.set_response_enabled("si", ok)
 
         def fin(_d, r):
@@ -392,22 +486,31 @@ class Ventana(Adw.ApplicationWindow):
                 return
             n = {k: e.get_text().strip() for k, e in campos.items()}
             n["url"], n["nombre"] = url, n["nombre"] or listas.nombre_de(url)
-            n["subs"] = valida(campos["subs"]) if n["subs"] else ""
+            for k in ("segunda", "subs"):
+                n[k] = valida(campos[k]) if n[k] else ""
+            if n["segunda"] or url == PANTALLA:
+                n.update({c: v[elige[c].get_selected()] for c, _t, v, _n in COMPOSICION})
             if senal:
                 if url != senal["url"]:
                     senal.pop("pos", None)
                     senal.pop("audio", None)
+                if url != senal["url"] or n["segunda"] != senal.get("segunda", ""):
+                    senal.pop("invertida", None)
                 senal.update(n)
             else:
                 self.datos["senales"].append(n)
             self.guardar()
             self.pintar_lista()
-        for k in ("url", "subs"):
+            if emitir or dos:
+                self.enviar(n)
+        for k in ("url", "segunda", "subs"):
             campos[k].connect("changed", revisar)
+        for k in ("disposicion", "esquina", "tamano"):
+            elige[k].connect("notify::selected", revisar)
         d.connect("response", fin)
         revisar()
         d.present(self)
-        self.abierto = (d, campos)
+        self.abierto = (d, {**campos, **elige})
 
     def borrar(self, senal):
         pos = next(i for i, s in enumerate(self.datos["senales"]) if s is senal)
@@ -566,7 +669,43 @@ class Ventana(Adw.ApplicationWindow):
         ids = [a["index"] for a in e.info["audio"]]
         self.d_audio.set_selected(ids.index(e.audio) + 1 if e.audio in ids else 0)
         self.d_cal.set_selected(CALIDADES.index(e.calidad) if e.calidad in CALIDADES else 0)
+        doble = bool(e.senal.get("segunda"))
+        for clave, _t, valores, _n in COMPOSICION:
+            self.d_comp[clave].set_selected(indice(e.senal, clave, valores))
+        en_esquina = doble and self.d_comp["disposicion"].get_selected() == 0
+        for w, si in ((self.d_audio, not e.compuesta),
+                      (self.d_comp["ajuste"], en_esquina or (e.compuesta and not doble)), (self.d_comp["disposicion"], doble),
+                      (self.d_comp["esquina"], en_esquina), (self.d_comp["tamano"], en_esquina),
+                      (self.d_comp["sonido"], doble)):
+            w.set_visible(si)
+            self.rotulos[w].set_visible(si)
+            if isinstance(w, Selector):
+                w.repintar()
+        self.b_cambiar.set_visible(doble)
         self.interno = False
+
+    def cambiar_composicion(self, *_):
+        e = self.emision
+        if self.interno or self.ocupada or not e:
+            return
+        nuevo = {c: v[self.d_comp[c].get_selected()] for c, _t, v, _n in COMPOSICION}
+        if any(v != valores[indice(e.senal, c, valores)] for (c, _t, valores, _n), v in zip(COMPOSICION, nuevo.values())):
+            self.recomponer(**nuevo)
+
+    def recomponer(self, **cambios):
+        """Aplica otra disposición a lo que se está viendo y la recuerda para esta señal."""
+        e = self.emision
+        if self.ocupada or not e:
+            return
+        e.recomponer(**cambios)
+        self.senal.update(cambios)
+        pos = self.pos if e.duracion else 0
+        if "invertida" in cambios:  # manda la otra imagen, que tiene su propio tiempo
+            self.senal.pop("pos", None)
+            pos = 0
+        self.guardar()
+        self.b_pistas.popdown()
+        self.relanzar(pos)
 
     def cambiar_pistas(self, *_):
         e = self.emision
@@ -741,6 +880,9 @@ class Ventana(Adw.ApplicationWindow):
 
         def bien(_):
             self.estado = "PLAYING"
+            if e.duracion:
+                self.escala.set_range(0, e.duracion)
+            self.pintar_pistas()
             self.ocupar(False)
         self.en_fondo(lambda: e.lanzar(seg), bien, self.soltar)
 

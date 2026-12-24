@@ -20,6 +20,7 @@ class TeleFalsa:
         self.nombre, self.id, self.descarga = nombre, id_ or f"uuid:{uuid.uuid4()}", descarga
         self.estado, self.uri, self.base, self.t = "NO_MEDIA_PRESENT", "", 0.0, 0
         self.vol, self.mudo, self.visto, self.meta = 20, False, [], ""
+        self.rechaza = {}  # {"Play": 2}: dice que no a las dos primeras
         tele = self
 
         class H(BaseHTTPRequestHandler):
@@ -40,6 +41,14 @@ class TeleFalsa:
 
             def do_POST(self):
                 c = self.rfile.read(int(self.headers["Content-Length"])).decode()
+                a = re.search(r"<u:(\w+)", c)[1]
+                if tele.rechaza.get(a, 0) > 0:
+                    tele.rechaza[a] -= 1
+                    b = b"<errorDescription>Transition not available</errorDescription>"
+                    self.send_response(500)
+                    self.send_header("Content-Length", str(len(b)))
+                    self.end_headers()
+                    return self.wfile.write(b)
                 self.fuera(f"<x>{tele.accion(re.search(r'<u:(\w+)', c)[1], c)}</x>".encode())
 
         self.http = ThreadingHTTPServer((IP, 0), H)
@@ -86,6 +95,8 @@ class TeleFalsa:
                 self.estado, self.t = "PLAYING", time.time()
             else:
                 self.estado = "TRANSITIONING"
+                if not re.search(r'duration="\d+:\d\d:\d\d"', self.meta):
+                    return ""  # como las LG: sin duración se queda cargando para siempre
                 threading.Thread(target=self._bajar, args=(self.uri,), daemon=True).start()
         elif a == "Pause":
             self.base, self.estado = self.pos(), "PAUSED_PLAYBACK"

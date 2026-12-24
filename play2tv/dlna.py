@@ -19,6 +19,10 @@ BUSCADOS = ("urn:schemas-upnp-org:device:MediaRenderer:1",
             "urn:lge-com:service:webos-second-screen:1")  # esta da el modelo en las LG
 
 
+class Rechazo(Fallo):
+    """La tele contesta, pero dice que no a una orden."""
+
+
 def _interfaces():
     """IPv4 de cada interfaz con multidifusión, sin las de contenedores."""
     try:
@@ -54,7 +58,7 @@ def _describir(ip, loc):
     def campo(k):
         return ((dev.findtext(k) if dev is not None else "") or "").strip()
     return {"ip": ip, "nombre": campo("friendlyName") or ip, "modelo": campo("modelNumber"),
-            "id": campo("UDN") or ip, "servicios": servicios}
+            "fabricante": campo("manufacturer"), "id": campo("UDN") or ip, "servicios": servicios}
 
 
 def buscar_teles(ips=(), segundos=4):
@@ -131,7 +135,7 @@ def orden(tele, accion, args="", espera=8, servicio="AVTransport"):
             return r.read(500_000).decode(errors="replace")
     except urllib.error.HTTPError as e:
         m = re.search(r"<errorDescription>([^<]*)", e.read(50_000).decode(errors="replace"))
-        raise Fallo(T("La tele ha rechazado la orden") + f" ({m[1] if m else e.code})")
+        raise Rechazo(T("La tele ha rechazado la orden") + f" ({accion}: {m[1] if m else e.code})")
 
 
 def campo(xml, k):

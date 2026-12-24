@@ -13,11 +13,14 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import dlna, web
+from . import dlna, escena, web
+from .captura import Captura
 from .i18n import T
-from .listas import Fallo, es_local
+from .listas import PANTALLA, Fallo, es_local
 
 PUERTOS = range(8770, 8780)  # fijos para poder abrirlos en un cortafuegos
+DIRECTO = 10 * 3600
+RESERVA = 6  # segundos de pantalla que se guardan antes de entregarlos de golpe
 RASGOS = "DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=01700000000000000000000000000000"
 
 
@@ -125,6 +128,34 @@ def codecs(v, a, calidad=0, subtitulos=False):
     return op
 
 
+def abrir_fuente(senal, calidad=0, pagina=False):
+    """Averigua qué hay que enviar. En una página web, primero hay que encontrar el vídeo."""
+    url = senal["url"]
+    if not pagina and not web.es_sitio(url):
+        entradas = _entradas(senal)
+        try:
+            info = analizar(entradas)
+        except Fallo as motivo:
+            if not web.puede_ser_pagina(url):
+                raise
+            try:
+                return abrir_fuente(senal, calidad, True)
+            except Fallo:
+                raise motivo from None
+        return {"web": False, "entradas": entradas, "info": info, "titulo": "", "duracion": info["duracion"]}
+    for intento in (1, 2):
+        r = web.resolver(url, calidad)
+        try:
+            info = analizar(r["entradas"])
+            break
+        except Fallo:  # YouTube rechaza a veces un enlace recién dado; el siguiente suele valer
+            if intento == 2:
+                raise Fallo(T("La web ha rechazado el vídeo. Suele arreglarse actualizando yt-dlp (yt-dlp -U o pipx upgrade yt-dlp)"))
+            time.sleep(2)
+    return {"web": True, "entradas": r["entradas"], "info": info, "titulo": r["titulo"],
+            "duracion": r["duracion"] or info["duracion"]}
+
+
 class Emision:
     """Una señal enviándose a una tele."""
 
@@ -133,7 +164,14 @@ class Emision:
         self.nombre = senal["nombre"]
         self.audio = senal.get("audio")
         self.titulo, self.web, self.para = "", False, calidad
-        self._abrir()
+        self.compuesta = senal["url"] == PANTALLA or bool(senal.get("segunda"))
+        self.captura, self.fuentes = None, []
+        try:
+            self._abrir()
+        except BaseException:
+            if self.captura:
+                self.captura.cerrar()
+            raise
         self.inicio = self.peticiones = 0
         self.procs, self.cerrojo, self.cerrada = set(), threading.Lock(), False
         self.tmp = self.subs = self.servidor = None
@@ -184,27 +222,57 @@ class Emision:
         threading.Thread(target=self.servidor.serve_forever, daemon=True).start()
 
     def _abrir(self):
-        """Averigua qué hay que enviar. En una página web, primero hay que encontrar el vídeo."""
-        url = self.senal["url"]
-        self.web = self.web or web.es_sitio(url)
-        if not self.web:
-            self.entradas = _entradas(self.senal)
-            try:
-                self.info = analizar(self.entradas)
-            except Fallo as motivo:
-                if not web.puede_ser_pagina(url):
-                    raise
-                self.web = True
-                try:
-                    return self._abrir()
-                except Fallo:
-                    raise motivo from None
-            self.duracion = self.info["duracion"]
-            return
-        r = web.resolver(url, self.calidad)
-        info = analizar(r["entradas"])
-        self.entradas, self.info, self.titulo, self.para = r["entradas"], info, r["titulo"], self.calidad
-        self.duracion = r["duracion"] or info["duracion"]
+        if self.compuesta:
+            return self._abrir_escena()
+        f = abrir_fuente(self.senal, self.calidad, self.web)
+        self.web, self.entradas, self.info, self.duracion = f["web"], f["entradas"], f["info"], f["duracion"]
+        self.titulo, self.para = f["titulo"], self.calidad
+
+    def _abrir_escena(self):
+        s, sitio = self.senal, escena.huecos(self.senal, self.calidad)
+        # la segunda imagen es otra señal: no hereda las cabeceras de la primera
+        partes = [s] + ([{"url": s["segunda"]}] if s.get("segunda") else [])
+        urls = [p["url"] for p in partes]
+        if len(partes) > 1 and s.get("invertida"):
+            partes.reverse()
+        if urls.count(PANTALLA) > 1:
+            raise Fallo(T("La pantalla solo puede salir una vez; elige otra segunda imagen"))
+        if PANTALLA in urls and not self.captura:
+            self.captura = Captura()
+
+        def una(i):
+            if partes[i]["url"] == PANTALLA:
+                return {"pantalla": True, "web": False, "titulo": "", "duracion": 0}
+            f = abrir_fuente(partes[i], escena.lineas(sitio[i]))
+            return {**f, "pantalla": False}
+        with ThreadPoolExecutor(2) as ex:
+            self.fuentes = list(ex.map(una, range(len(partes))))
+        principal = self.fuentes[0]
+        if not principal["pantalla"] and not principal["info"]["video"]:
+            raise Fallo(T("La imagen principal no tiene vídeo"))
+        self.web = any(f["web"] for f in self.fuentes)
+        self.info = {"video": [], "audio": [], "grupos": [], "duracion": principal["duracion"]}
+        self.titulo, self.duracion, self.para = principal["titulo"], principal["duracion"], self.calidad
+
+    def _comando_escena(self):
+        sitio, partes = escena.huecos(self.senal, self.calidad), []
+        for f, h in zip(self.fuentes, sitio):
+            if f["pantalla"]:
+                partes.append({**f, "video": (0, 0), "audio": (1, 0) if self.captura.sonido else None})
+                continue
+            v, a = elegir(f["info"], escena.lineas(h))
+            pista = [divmod(x["index"], 1000) if x else None for x in (v, a)]
+            partes.append({**f, "opciones": [_opciones(e) for e in f["entradas"]], "video": pista[0],
+                           "audio": pista[1]})
+        subs = None if self.senal.get("invertida") else self.subs
+        return escena.comando(self.senal, partes, self.calidad, self.inicio, subs, self.captura)
+
+    def recomponer(self, **cambios):
+        """Cambia la disposición o el sonido. Surte efecto en el siguiente lanzar()."""
+        if self.compuesta:
+            self.senal.update(cambios)
+            if self.web or "invertida" in cambios:
+                self.para = None  # hay que volver a abrir: otro orden u otra calidad
 
     def _preparar_subs(self, ruta):
         try:
@@ -233,6 +301,8 @@ class Emision:
         return f"http://{self.mi_ip}:{self.servidor.server_port}{self.ruta}"
 
     def comando(self):
+        if self.compuesta:
+            return self._comando_escena()
         v, a = elegir(self.info, self.calidad, self.audio)
         subs = self.subs if v else None
         cmd = ["ffmpeg", "-nostdin", "-v", "error"]
@@ -255,23 +325,46 @@ class Emision:
         return cmd + codecs(v, a, self.calidad, bool(subs)) + ["-f", "mpegts", "-"]
 
     def _servir(self, salida):
+        pantalla = None
         with self.cerrojo:
             if self.cerrada:
                 return
-            p = subprocess.Popen(self.comando(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                 stderr=subprocess.DEVNULL)
-            self.procs.add(p)
+            if self.captura:
+                i = next(i for i, f in enumerate(self.fuentes) if f["pantalla"])
+                try:
+                    pantalla = self.captura.lanzar(*escena.huecos(self.senal, self.calidad)[i][2:],
+                                                   escena.ajuste(self.senal, i))
+                except Fallo:
+                    return
+            p = subprocess.Popen(self.comando(), stdin=pantalla.stdout if pantalla else subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            suyos = {x for x in (p, pantalla) if x}
+            self.procs |= suyos
+        if pantalla:  # si se deja de compartir, se acaba la señal aunque el sonido siga
+            threading.Thread(target=lambda: (pantalla.wait(), p.kill()), daemon=True).start()
         try:
+            # En directo no se puede ir por delante: sin reserva, las LG se paran al primer bache a rellenar su búfer.
+            # A las demás no, que las Samsung hacen varias peticiones de tanteo y esperarían en cada una.
+            lg = self.tele.get("fabricante", "").upper().startswith("LG")
+            guardado, fin = bytearray(), time.monotonic() + RESERVA if self.captura and lg else 0
             while b := p.stdout.read1(65536):
+                if time.monotonic() < fin:
+                    guardado += b
+                    continue
+                if guardado:
+                    b, guardado = bytes(guardado) + b, b""
                 salida.write(b)
+            if guardado:
+                salida.write(guardado)
         except OSError:
             pass
         finally:
-            p.kill()
-            p.wait()
-            p.stdout.close()
+            for x in suyos:
+                x.kill()
+                x.wait()
+                x.stdout.close()
             with self.cerrojo:
-                self.procs.discard(p)
+                self.procs -= suyos
 
     def _matar(self):
         with self.cerrojo:
@@ -279,41 +372,61 @@ class Emision:
                 p.kill()
 
     def lanzar(self, desde=0, espera=45):
-        if self.web and self.para != self.calidad:
+        if self.para is None or (self.web and self.para != self.calidad):
             self._abrir()  # en una web, cada calidad es un enlace distinto
+            desde = min(desde, max(0, self.duracion - 5))
         self.inicio = int(desde)
         self.peticiones = 0
         self._nueva_ruta()
         self._matar()
-        dur = f' duration="{hms(self.duracion - self.inicio)}"' if self.duracion else ""
+        # Hay LG que no arrancan si no se les dice cuánto dura: en directo se anuncia un tiempo de sobra.
+        dur = hms(self.duracion - self.inicio if self.duracion else DIRECTO)
         meta = ('<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
                 'xmlns:dc="http://purl.org/dc/elements/1.1/" '
                 'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
                 '<item id="1" parentID="0" restricted="1">'
                 f'<dc:title>{html.escape(self.nombre)}</dc:title>'
                 '<upnp:class>object.item.videoItem</upnp:class>'
-                f'<res protocolInfo="http-get:*:video/mpeg:{RASGOS}"{dur}>{self.enlace}</res>'
+                f'<res protocolInfo="http-get:*:video/mpeg:{RASGOS}" duration="{dur}">{self.enlace}</res>'
                 '</item></DIDL-Lite>')
+        poner = (f"<CurrentURI>{self.enlace}</CurrentURI>"
+                 f"<CurrentURIMetaData>{html.escape(meta)}</CurrentURIMetaData>")
         try:
-            dlna.orden(self.tele, "SetAVTransportURI", f"<CurrentURI>{self.enlace}</CurrentURI>"
-                       f"<CurrentURIMetaData>{html.escape(meta)}</CurrentURIMetaData>", 15)
+            try:
+                dlna.orden(self.tele, "SetAVTransportURI", poner, 15)
+            except dlna.Rechazo:  # algunas no lo admiten mientras cargan otra cosa
+                self._parar_tele()
+                dlna.orden(self.tele, "SetAVTransportURI", poner, 15)
         except OSError:
             raise Fallo(T("La tele no responde. ¿Está encendida?"))
-        try:
-            dlna.orden(self.tele, "Play", "<Speed>1</Speed>", 10)
-        except OSError:
-            pass  # algunas LG no contestan hasta que arrancan; manda el estado
-        fin = time.monotonic() + espera
+        fin, dado, rechazo = time.monotonic() + espera, False, None
         while time.monotonic() < fin:
+            if not dado:
+                try:
+                    dlna.orden(self.tele, "Play", "<Speed>1</Speed>", 10)
+                    dado, rechazo = True, None
+                except dlna.Rechazo as e:  # aún está preparando el enlace: se insiste unos segundos
+                    rechazo = rechazo or (e, time.monotonic() + 15)
+                except OSError:
+                    dado = True  # algunas LG no contestan hasta que arrancan; manda el estado
             try:
                 if self.estado()["estado"] == "PLAYING":
                     return
-            except OSError:
+            except (OSError, dlna.Rechazo):
                 pass
+            if rechazo and time.monotonic() > rechazo[1]:
+                raise rechazo[0]
             time.sleep(1)
         if not self.peticiones:
             raise Fallo(T("La tele no llega a este PC. Revisa el cortafuegos (puertos 8770-8779)"))
         raise Fallo(T("La tele ha aceptado el vídeo, pero no empieza"))
+
+    def _parar_tele(self):
+        try:
+            dlna.orden(self.tele, "Stop")
+        except (OSError, dlna.Rechazo):
+            pass
+        time.sleep(1)
 
     def estado(self):
         e = dlna.campo(dlna.orden(self.tele, "GetTransportInfo"), "CurrentTransportState")
@@ -326,6 +439,8 @@ class Emision:
         dlna.orden(self.tele, "Pause")
 
     def seguir(self):
+        if self.captura:  # la pantalla es en directo: se vuelve al ahora, no a donde se pausó
+            return self.lanzar(self.estado()["pos"] if self.duracion else 0)
         dlna.orden(self.tele, "Play", "<Speed>1</Speed>", 15)
 
     def cerrar(self, parar_tele=True):
@@ -337,6 +452,8 @@ class Emision:
         with self.cerrojo:
             self.cerrada = True
         self._matar()
+        if self.captura:
+            self.captura.cerrar()
         self.servidor.shutdown()
         self.servidor.server_close()
         if self.tmp:

@@ -22,6 +22,7 @@ Architecture: all
 Maintainer: thepedrocalzado <46518927+thepedrocalzado@users.noreply.github.com>
 Installed-Size: $(du -sk "$R/usr" | cut -f1)
 Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0 (>= 4.12), gir1.2-adw-1 (>= 1.5), ffmpeg, iproute2
+Recommends: gstreamer1.0-tools, gstreamer1.0-pipewire, gstreamer1.0-plugins-base
 Suggests: yt-dlp
 Section: video
 Priority: optional

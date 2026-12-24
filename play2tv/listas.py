@@ -8,6 +8,7 @@ from .i18n import T
 
 BASE = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
 CONFIG = os.path.join(BASE, "play2tv", "config.json")
+PANTALLA = "pantalla:"  # la pantalla de este PC, como si fuera un enlace más
 ESQUEMAS = ("http", "https", "rtsp", "rtmp", "rtmps", "udp", "rtp", "srt")
 
 
@@ -43,6 +44,8 @@ def es_local(url):
 def limpiar_url(texto):
     """Acepta enlaces, ficheros y enlaces envueltos por extensiones (…/player.html#URL)."""
     t = texto.strip()
+    if t.lower() in (PANTALLA, "pantalla", "mi pantalla", "screen", "my screen"):
+        return PANTALLA
     if "-extension://" in t.split("#")[0] and "#" in t:
         t = t.split("#", 1)[1]
         if "://" not in t:
@@ -66,6 +69,8 @@ def limpiar_url(texto):
 
 
 def nombre_de(url):
+    if url == PANTALLA:
+        return T("Mi pantalla")
     if es_local(url):
         return os.path.splitext(os.path.basename(url))[0]
     return urllib.parse.urlsplit(url).netloc.split("@")[-1]
@@ -107,6 +112,8 @@ def escribir_m3u(ruta, senales):
     with open(ruta, "w", encoding="utf-8") as f:
         f.write("#EXTM3U\n")
         for s in senales:
+            if s["url"] == PANTALLA:
+                continue  # en otro reproductor no significa nada
             f.write(f"#EXTINF:-1,{plano(s['nombre'])}\n")
             for clave, op in (("referer", "referrer"), ("agente", "user-agent")):
                 if s.get(clave):

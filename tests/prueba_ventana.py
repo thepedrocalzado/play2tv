@@ -13,12 +13,12 @@ else:
     sys.path.insert(0, "/usr/share/play2tv")
 sys.path.append(AQUI)
 os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
-from gi.repository import Gio, GLib  # noqa: E402
+from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
 import play2tv  # noqa: E402
 
 play2tv.DONAR = "https://buy.stripe.com/test"
-from play2tv import dlna, listas, ventana  # noqa: E402
+from play2tv import captura, dlna, listas, ventana  # noqa: E402
 from tele_falsa import TeleFalsa, videos  # noqa: E402
 
 FOTOS = sys.argv[1] if len(sys.argv) > 1 else None
@@ -76,6 +76,7 @@ v.maximize()
 ok("busca teles sola", hasta(lambda: v.tele()))
 uris = [w.get_uri() for w in v.pie_enlaces if hasattr(w, "get_uri")]
 ok("donar y contacto", uris == [play2tv.DONAR, "mailto:" + play2tv.CORREO])
+foto("main")
 v.acerca()
 hasta(lambda: False, 0.5)
 v.get_visible_dialog().force_close()
@@ -144,6 +145,46 @@ ok("sigue con la siguiente", hasta(lambda: v.emision and v.emision.nombre == "Ho
 hasta(lambda: False, 1)
 falsa.uri = "http://otra/cosa"
 ok("suelta si otro usa la tele", hasta(lambda: not v.emision, 8))
+# pantalla de este PC (la virtual de la prueba) con un vídeo encima
+captura.Captura._hay_sonido = staticmethod(lambda: False)
+ok("los atajos están a la vista", len(v.b_atajos) == 2 and all(b.get_mapped() for b in v.b_atajos))
+v.emitir_pantalla()
+d, f = v.abierto
+ok("sin segunda imagen no pregunta dónde va", f["ajuste"].get_visible() and not f["disposicion"].get_visible())
+f["segunda"].set_text("screen")
+ok("la pantalla no puede ir dos veces", not d.get_response_enabled("si"))
+f["segunda"].set_text(D + "/manifest.mpd")
+ok("pregunta esquina y tamaño", d.get_response_enabled("si") and f["esquina"].get_visible())
+f["nombre"].set_text("Work + video")
+f["tamano"].set_selected(1)
+f["segunda"].set_text("https://www.youtube.com/watch?v=aqz-KE-bpKQ")
+foto("screen")
+f["segunda"].set_text(D + "/manifest.mpd")
+d.emit("response", "si")
+d.force_close()
+libre()
+ok("emite la pantalla con vídeo", v.emision and v.emision.compuesta and v.emision.duracion == 0
+   and L[-1]["tamano"] == 33 and falsa.estado == "PLAYING")
+v.b_pistas.popup()
+foto("layout")
+v.d_comp["disposicion"].set_selected(1)
+libre()
+ok("pasa a mitad y mitad en marcha", v.emision.senal["disposicion"] == "mitades" and L[-1]["disposicion"] == "mitades"
+   and falsa.estado == "PLAYING" and not v.d_comp["esquina"].get_visible())
+v.recomponer(disposicion="esquina", ajuste="estirar")
+libre()
+ok("llena la tele", L[-1]["ajuste"] == "estirar" and falsa.estado == "PLAYING" and v.d_comp["ajuste"].get_visible())
+v.recomponer(invertida=True)
+libre()
+ok("intercambia las imágenes", v.emision.duracion > 200 and v.escala.get_visible() and falsa.estado == "PLAYING")
+v.pausa()
+libre()
+v.pausa()
+libre()
+ok("pausa y vuelve al directo", falsa.estado == "PLAYING")
+v.parar()
+hasta(lambda: not v.emision)
+v.borrar(L[-1])
 L.append({"nombre": "x", "url": D + "/nada.mpd"})
 v.enviar(L[2])
 libre()

@@ -1,3 +1,15 @@
+play2tv (1.4.0) unstable; urgency=medium
+
+  * Cast the computer screen, or one window, with its sound.
+  * Two pictures at once: small video in a corner, half and half, or main
+    and side. Layout, corner, size and sound can change while playing.
+  * Fill the TV with a screen that is not 16:9, by cropping or stretching.
+  * Options are drawings of the TV, and the main actions have a name.
+  * Fix LG TVs that did not start with live streams, and retry when a busy
+    TV rejects an order.
+
+ -- thepedrocalzado <46518927+thepedrocalzado@users.noreply.github.com>  Thu, 24 Dec 2026 22:00:00 +0100
+
 play2tv (1.3.0) unstable; urgency=medium
 
   * Donate and Contact links at the bottom of the window.
