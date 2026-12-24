@@ -327,6 +327,14 @@ class Envio(unittest.TestCase):
         e.lanzar(0, 25)
         self.assertIn(("http://yt/480", "YT"), self.cab)
 
+    def test_youtube_espera_a_que_se_active(self):
+        self.poner_yt("import time\nf = [{'url': 'http://a/' + n, 'available_at': time.time() + s}"
+                      " for n, s in (('v', 2), ('a', -5))]\n"
+                      "print(json.dumps({'title': 'x', 'requested_formats': f}))")
+        t = time.monotonic()
+        self.assertEqual(len(web.resolver("https://youtu.be/x")["entradas"]), 2)
+        self.assertTrue(2 <= time.monotonic() - t < 6)
+
     def test_youtube_errores(self):
         self.poner_yt("print('ERROR: [youtube] x: Video unavailable', file=sys.stderr); sys.exit(1)")
         with self.assertRaisesRegex(listas.Fallo, r"\(Video unavailable\)"):

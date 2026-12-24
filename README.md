@@ -11,7 +11,7 @@ Send streams and videos from Linux to the TVs on your network. Play2TV finds DLN
 Download the `.deb` from [Releases](https://github.com/thepedrocalzado/play2tv/releases/latest) and run:
 
 ```bash
-sudo apt install ./play2tv_1.4.0_all.deb
+sudo apt install ./play2tv_1.4.1_all.deb
 ```
 
 ## Features

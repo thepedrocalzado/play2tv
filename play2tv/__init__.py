@@ -1,5 +1,5 @@
 """Play2TV: envía señales y vídeos a las teles de tu red."""
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 ID = "io.github.thepedrocalzado.Play2TV"
 WEB = "https://github.com/thepedrocalzado/play2tv"
 CORREO = "hola@pedrocalzado.dev"

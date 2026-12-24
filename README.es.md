@@ -11,7 +11,7 @@ Envía señales y vídeos desde Linux a las teles de tu red. Play2TV encuentra s
 Descarga el `.deb` de [Releases](https://github.com/thepedrocalzado/play2tv/releases/latest) y ejecuta:
 
 ```bash
-sudo apt install ./play2tv_1.4.0_all.deb
+sudo apt install ./play2tv_1.4.1_all.deb
 ```
 
 ## Qué hace

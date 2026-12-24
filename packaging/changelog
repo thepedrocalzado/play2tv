@@ -1,3 +1,9 @@
+play2tv (1.4.1) unstable; urgency=medium
+
+  * Fix YouTube videos rejected by the site: wait until the link is active.
+
+ -- thepedrocalzado <46518927+thepedrocalzado@users.noreply.github.com>  Thu, 24 Dec 2026 23:55:00 +0100
+
 play2tv (1.4.0) unstable; urgency=medium
 
   * Cast the computer screen, or one window, with its sound.

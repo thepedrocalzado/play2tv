@@ -148,7 +148,7 @@ def abrir_fuente(senal, calidad=0, pagina=False):
         try:
             info = analizar(r["entradas"])
             break
-        except Fallo:  # YouTube rechaza a veces un enlace recién dado; el siguiente suele valer
+        except Fallo:  # puede haber caducado o fallado la red: se pide otro
             if intento == 2:
                 raise Fallo(T("La web ha rechazado el vídeo. Suele arreglarse actualizando yt-dlp (yt-dlp -U o pipx upgrade yt-dlp)"))
             time.sleep(2)

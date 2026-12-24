@@ -4,12 +4,14 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import urllib.parse
 
 from .i18n import T
 from .listas import Fallo
 
 SITIOS = ("youtube.com", "youtu.be", "youtube-nocookie.com")
+ESPERA = 30  # lo máximo que se aguarda a que una web active el enlace, en segundos
 DIRECTOS = (".mpd", ".m3u8", ".mp4", ".mkv", ".webm", ".ts", ".mov", ".avi", ".m4v", ".mp3", ".m4a")
 
 
@@ -53,9 +55,14 @@ def resolver(url, calidad=0):
         m = re.search(r"ERROR: (?:\[[^\]]*\] )?(?:[\w-]+: )?(.+)", p.stderr)
         raise Fallo(T("yt-dlp no ha podido abrir la página; prueba a actualizarlo")
                     + (f" ({m[1][:120]})" if m else ""))
+    formatos = d.get("requested_formats") or [d]
     entradas = [{"url": f["url"], "cabeceras": f.get("http_headers") or {}}
-                for f in d.get("requested_formats") or [d]
+                for f in formatos
                 if str(f.get("url", "")).startswith(("http://", "https://"))]
     if not entradas:
         raise Fallo(T("No se puede abrir la señal"))
+    # YouTube da el enlace unos segundos antes de activarlo; hasta entonces contesta 403.
+    falta = max(float(f.get("available_at") or 0) for f in formatos) - time.time()
+    if falta > 0:
+        time.sleep(min(falta + .5, ESPERA))
     return {"titulo": d.get("title") or "", "duracion": float(d.get("duration") or 0), "entradas": entradas}
