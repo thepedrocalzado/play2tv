@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.thepedrocalzado.Play2TV</id>
+  <name>Play2TV</name>
+  <summary>Send streams and videos to the TVs on your network</summary>
+  <summary xml:lang="es">Envía señales y vídeos a las teles de tu red</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.thepedrocalzado"><name>thepedrocalzado</name></developer>
+  <description>
+    <p>Play2TV finds the DLNA TVs on your network and plays your links and video files on them, converting only what the TV cannot play.</p>
+    <p xml:lang="es">Play2TV encuentra las teles DLNA de tu red y reproduce en ellas tus enlaces y vídeos, convirtiendo solo lo que la tele no entiende.</p>
+  </description>
+  <launchable type="desktop-id">io.github.thepedrocalzado.Play2TV.desktop</launchable>
+  <url type="homepage">https://github.com/thepedrocalzado/play2tv</url>
+  <url type="bugtracker">https://github.com/thepedrocalzado/play2tv/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="1.2.0" date="2026-12-24"/></releases>
+</component>

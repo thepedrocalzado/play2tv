@@ -1,0 +1,18 @@
+.TH PLAY2TV 1 "2026-12-24" "Play2TV 1.2.0"
+.SH NAME
+play2tv \- send streams and videos to the TVs on your network
+.SH SYNOPSIS
+.B play2tv
+[\fIURL\fR|\fIFILE\fR ...]
+.br
+.B play2tv \-\-list
+.br
+.B play2tv \-\-send
+\fIURL\fR [\fB\-\-tv\fR \fINAME\fR] [\fB\-\-start\fR \fISECONDS\fR] [\fB\-\-subs\fR \fIFILE\fR]
+.SH DESCRIPTION
+Finds DLNA TVs on the local network and plays links and files on them.
+Without options it opens the window. Run with \fB\-\-help\fR for all options.
+.SH FILES
+.I ~/.config/play2tv/config.json
+.SH NOTES
+TVs fetch the video from this computer on TCP ports 8770\-8779.

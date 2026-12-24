@@ -1,0 +1,13 @@
+#!/usr/bin/python3
+import os
+import sys
+
+sys.dont_write_bytecode = True  # no dejar cachés viejas en /usr/share al actualizar
+aqui = os.path.dirname(os.path.realpath(__file__))
+for ruta in (os.path.dirname(aqui), os.path.join(os.path.dirname(aqui), "share", "play2tv")):
+    if os.path.isfile(os.path.join(ruta, "play2tv", "motor.py")):
+        sys.path.insert(0, ruta)
+        break
+from play2tv.cli import main
+
+sys.exit(main())

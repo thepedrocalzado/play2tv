@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Play2TV
+GenericName=Cast to TV
+GenericName[es]=Enviar a la tele
+Comment=Send streams and videos to the TVs on your network
+Comment[es]=Envía señales y vídeos a las teles de tu red
+Keywords=TV;cast;DLNA;stream;tele;
+Exec=play2tv %U
+Icon=io.github.thepedrocalzado.Play2TV
+Terminal=false
+Categories=AudioVideo;Video;Player;
+MimeType=video/mp4;video/x-matroska;video/webm;video/mpeg;video/mp2t;video/quicktime;video/x-msvideo;
+StartupWMClass=io.github.thepedrocalzado.Play2TV
